@@ -6,7 +6,7 @@ block_cipher = None
 ROOT = os.path.abspath('.')
 
 # نضمّ السكربتات والـplugins كملفات فعلية (تُشغّل بالمسار عبر runpy).
-datas = [('scripts', 'scripts'), ('plugins', 'plugins')]
+datas = [('scripts', 'scripts'), ('plugins', 'plugins'), ('assets', 'assets')]
 
 # المكتبات التي تستوردها الأتمتات أثناء التشغيل (لا يراها التحليل الساكن
 # لأنها تُشغّل عبر runpy) + وحدات الـplugins.
@@ -17,6 +17,7 @@ hiddenimports = [
     'selenium', 'webdriver_manager', 'openpyxl', 'pandas', 'bs4', 'requests',
     'tqdm', 'rich', 'arabic_reshaper', 'bidi', 'bidi.algorithm', 'playwright',
     'playwright.sync_api', 'playwright.async_api', 'tkinter',
+    'PIL', 'PIL.Image', 'PIL.ImageDraw', 'PIL.ImageTk',
 ]
 
 a = Analysis(['app.py'], pathex=[ROOT], binaries=[], datas=datas,
@@ -25,6 +26,6 @@ a = Analysis(['app.py'], pathex=[ROOT], binaries=[], datas=datas,
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name='HeritageControl',
           debug=False, bootloader_ignore_signals=False, strip=False, upx=True,
-          console=False, disable_windowed_traceback=False, icon=None)
+          console=False, disable_windowed_traceback=False, icon='assets/icon.ico')
 coll = COLLECT(exe, a.binaries, a.zipfiles, a.datas, strip=False, upx=True,
                upx_exclude=[], name='HeritageControl')

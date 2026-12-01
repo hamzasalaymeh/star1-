@@ -488,7 +488,7 @@ def click_delete_file(ctl_id):
         return False
 
 
-def upload_file(ctl_id, file_path, max_wait=30):
+def upload_file(ctl_id, file_path, max_wait=90):
     value_field = driver.find_element('xpath',
         f"//input[contains(@name,'{ctl_id}$Field1$ctl28')]")
     before_value = value_field.get_attribute('value') or ''
@@ -576,9 +576,11 @@ def get_all_buildings():
                 if m:
                     bnum = int(m.group(1))
 
-                if link in seen:
+                # إزالة التكرار بكود المبنى (مُعرّف فريد) لا بالرابط —
+                # دليل المواقع قد يرجّع نفس المبنى أكثر من مرة.
+                if code_num in seen:
                     continue
-                seen.add(link)
+                seen.add(code_num)
                 all_buildings.append({'number': bnum, 'name': site_name,
                                       'link': link, 'code': code_num})
             except Exception:
@@ -956,6 +958,9 @@ for v_idx, cfg in enumerate(villages_config, start=1):
     else:
         for b in buildings:
             bnum = b['number']
+            # نتجاهل الصفوف الوهمية: بلا رقم مبنى أو غير موجودة في الإكسل
+            if bnum is None or bnum not in data_by_building:
+                continue
             # فلتر النطاق يطبّق فقط في وضع الرقم
             if FILTER_BUILDINGS and bnum not in FILTER_BUILDINGS:
                 continue

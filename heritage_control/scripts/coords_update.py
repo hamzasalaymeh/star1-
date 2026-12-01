@@ -55,13 +55,24 @@ wait = None
 
 
 # ───────────────────────── قراءة Excel ─────────────────────────
+def _norm_h(s):
+    # نوحّد العنوان: صغّر الحروف واستبدل الشرطة السفلية/الزائدة بمسافة
+    return re.sub(r'\s+', ' ', str(s or '').strip().lower().replace('_', ' ')).strip()
+
+
 def _find_col(headers, *keys):
     for i, h in enumerate(headers):
-        hn = str(h or '').strip().lower()
+        hn = _norm_h(h)
         for k in keys:
-            if k.lower() in hn:
+            if _norm_h(k) in hn:
                 return i
     return None
+
+
+def _building_no(text):
+    """يستخرج رقم المبنى من نص مثل «مبنى رقم 7 في قرية…»."""
+    m = re.search(r'(?:مبن[ىي]|موقع)\s*رقم\s*(\d+)', str(text))
+    return m.group(1) if m else None
 
 
 def num_str(v):
@@ -81,32 +92,39 @@ def read_rows(path):
     ws = openpyxl.load_workbook(path, data_only=True).active
     headers = [ws.cell(1, c).value for c in range(1, ws.max_column + 1)]
     ci_name = _find_col(headers, 'اسم الموقع', 'اسم المبنى', 'الاسم', 'name')
-    ci_x = _find_col(headers, 'الإحداثي x', 'الاحداثي x', 'خط الطول', 'الطول', 'longitude', ' x', 'x ')
-    ci_y = _find_col(headers, 'الإحداثي y', 'الاحداثي y', 'خط العرض', 'العرض', 'latitude', ' y', 'y ')
-    ci_area = _find_col(headers, 'مساحة', 'المساحة', 'area')
+    ci_x = _find_col(headers, 'الاحداثي x', 'خط الطول', 'الطول', 'longitude', ' x', 'x ')
+    ci_y = _find_col(headers, 'الاحداثي y', 'خط العرض', 'العرض', 'latitude', ' y', 'y ')
+    ci_area = _find_col(headers, 'مساحة', 'area')
     # عمود رقم المبنى الحقيقي على المنصة (كود الموقع) — لو وُجد نستخدمه مباشرة
-    ci_code = _find_col(headers, 'كود الموقع', 'كود', 'رقم المبنى', 'رقم الموقع',
-                        'building id', 'site id', 'siteid', 'معرف')
-    if ci_x is None or ci_y is None or (ci_name is None and ci_code is None):
+    ci_code = _find_col(headers, 'كود الموقع', 'كود', 'building id', 'site id', 'siteid', 'معرف')
+    # عمود القرية + رقم المبنى داخل القرية (للمطابقة بالرقم عند غياب الاسم/الكود)
+    ci_village = _find_col(headers, 'القرية', 'قرية', 'village')
+    ci_num = _find_col(headers, 'coded', 'رقم المبنى', 'رقم الموقع', 'building no', 'no')
+    if ci_x is None or ci_y is None:
         raise SystemExit(
-            "لازم يحتوي الملف على عمودي الإحداثيات (X و Y) + (كود الموقع أو اسم الموقع).\n"
+            "تعذّر العثور على عمودي الإحداثيات (X و Y).\n"
             f"الأعمدة الموجودة: {headers}"
         )
     rows = []
     for r in range(2, ws.max_row + 1):
         name = ws.cell(r, ci_name + 1).value if ci_name is not None else ''
+        name = '' if str(name or '').strip() in ('', '<null>', '<Null>', 'None') else str(name).strip()
         x = num_str(ws.cell(r, ci_x + 1).value)
         y = num_str(ws.cell(r, ci_y + 1).value)
         area = num_str(ws.cell(r, ci_area + 1).value) if ci_area is not None else ''
-        code = ws.cell(r, ci_code + 1).value if ci_code is not None else ''
-        code = str(code or '').strip()
+        code = str(ws.cell(r, ci_code + 1).value or '').strip() if ci_code is not None else ''
         if code.endswith('.0'):
             code = code[:-2]
+        village = str(ws.cell(r, ci_village + 1).value or '').strip() if ci_village is not None else ''
+        num = str(ws.cell(r, ci_num + 1).value or '').strip() if ci_num is not None else ''
+        if num.endswith('.0'):
+            num = num[:-2]
         if not (x and y):
             continue
-        if (not name or not str(name).strip()) and not code:
+        if not (name or code or (village and num)):
             continue
-        rows.append({'name': str(name or '').strip(), 'x': x, 'y': y, 'area': area, 'code': code})
+        rows.append({'name': name, 'x': x, 'y': y, 'area': area,
+                     'code': code, 'village': village, 'num': num})
     return rows
 
 

@@ -46,6 +46,7 @@ except ImportError as exc:
 
 BASE = 'https://heritage2.itqan-consultant.com'
 INBOX = f'{BASE}/Web/App/Home/Inbox'
+DIRECTORY = f'{BASE}/Web/App/Pools/DataView'   # دليل المواقع — مصدر البحث الصحيح
 F_X, F_Y, F_AREA = 'ctl37$Field1$ctl03', 'ctl38$Field1$ctl03', 'ctl39$Field1$ctl03'
 SAVE_BTN = "//input[@name='ctl12$btnSave']"
 MATCH_THRESHOLD = 0.72
@@ -260,8 +261,9 @@ def js_click(el):
 
 
 def collect_platform_buildings(decision):
-    """يبحث المنصة برقم القرار ويجمع كل المباني (id + name) عبر الصفحات."""
-    driver.get(INBOX); time.sleep(3)
+    """يبحث المنصة برقم القرار ويجمع كل المباني (id + name) عبر الصفحات.
+    البحث من «دليل المواقع» (DataView) لا من الوارد."""
+    driver.get(DIRECTORY); time.sleep(3)
     try:
         js_set('ctl12$ctl28', str(decision))
         time.sleep(0.3)
@@ -274,18 +276,22 @@ def collect_platform_buildings(decision):
         time.sleep(2)
         for row in driver.find_elements('xpath', "//table//tr[.//a[@href]]"):
             try:
-                link = ''
+                bid, name = '', ''
+                # 1) الكود من رابط DataView/DataEdit إن وُجد
                 for a in row.find_elements('xpath', './/a[@href]'):
                     href = a.get_attribute('href') or ''
-                    if 'DataEdit/' in href:
-                        link = href
+                    mm = re.search(r'/(?:DataEdit|DataView)/(\d+)', href)
+                    if mm:
+                        bid = mm.group(1)
                         name = (a.text or '').strip()
                         break
-                m = re.search(r'DataEdit/(\d+)', link)
-                if not m:
-                    continue
-                bid = m.group(1)
-                if bid in seen:
+                # 2) وإلا الكود من خلية رقمية (4 خانات فأكثر) مثل 37053
+                if not bid:
+                    for cell in row.find_elements('xpath', './/td'):
+                        ct = (cell.text or '').strip()
+                        if ct.isdigit() and len(ct) >= 4:
+                            bid = ct; break
+                if not bid or bid in seen:
                     continue
                 if not name or not re.search(r'[\u0600-\u06FFA-Za-z]', name):
                     # الاسم في خلية ثانية

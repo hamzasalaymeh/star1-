@@ -579,7 +579,8 @@ def get_all_buildings():
                 if link in seen:
                     continue
                 seen.add(link)
-                all_buildings.append({'number': bnum, 'name': site_name, 'link': link})
+                all_buildings.append({'number': bnum, 'name': site_name,
+                                      'link': link, 'code': code_num})
             except Exception:
                 continue
         next_link = driver.find_elements('xpath',
@@ -875,9 +876,11 @@ for v_idx, cfg in enumerate(villages_config, start=1):
                 images_by_building[bnum] = os.path.join(FOLDER_PATH, f)
     print(f'🖼️  الصور المفهرسة: {len(images_by_building)}')
 
-    # ── البحث عن القرية في الوارد (إدخال عبر JS بدون تركيز) ──
+    # ── البحث عن القرية في «دليل المواقع» (إدخال عبر JS بدون تركيز) ──
+    #   مهم: نبحث من دليل المواقع (DataView) لا من الوارد (Inbox) حتى تظهر
+    #   كل مباني القرية مهما كانت حالتها في سير العمل.
     ensure_automation_tab()
-    driver.get('https://heritage2.itqan-consultant.com/Web/App/Home/Inbox')
+    driver.get('https://heritage2.itqan-consultant.com/Web/App/Pools/DataView')
     time.sleep(3)
 
     # كتابة اسم القرية عبر JavaScript (يشتغل حتى لو كروم مخفي)
@@ -902,7 +905,14 @@ for v_idx, cfg in enumerate(villages_config, start=1):
         time.sleep(0.3)
 
     # الضغط على بحث عبر JS كذلك
-    search_btn = driver.find_element('xpath', "//input[@name='ctl12$btnSearch']")
+    try:
+        search_btn = driver.find_element('xpath', "//input[@name='ctl12$btnSearch']")
+    except Exception:
+        # بديل: أي زر بحث في النموذج لو اختلف اسمه بدليل المواقع
+        search_btn = driver.find_element(
+            'xpath',
+            "//input[@type='submit' or @type='button'][contains(@value,'بحث')] "
+            "| //button[contains(.,'بحث')]")
     driver.execute_script("arguments[0].click();", search_btn)
     time.sleep(3)
     print(f'🔍 تم البحث عن: {village}'
@@ -969,7 +979,10 @@ for v_idx, cfg in enumerate(villages_config, start=1):
             log(excel_key, 'skip', 'غير موجود في Excel')
             skipped += 1; continue
 
-        bid = b['link'].rstrip('/').split('/')[-1]
+        # نفضّل الكود الظاهر بعمود «الكود» في دليل المواقع (مثل 37053)،
+        # وإلا نرجع لآخر مقطع في الرابط.
+        bid = (str(b.get('code')).strip() if b.get('code')
+               else b['link'].rstrip('/').split('/')[-1])
 
         if bid in DONE:
             print('   ⏭️ مُنجز سابقاً — تخطّي (استئناف)')

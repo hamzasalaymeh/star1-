@@ -30,6 +30,21 @@ from webdriver_manager.chrome import ChromeDriverManager
 import tkinter as tk
 from tkinter import filedialog, simpledialog
 
+# ── جسر مركز التحكم (تقدّم + إيقاف) — صامت تماماً عند التشغيل المستقل ──
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from agent_runtime import R as _R
+except Exception:
+    class _NoR:
+        enabled = False
+        def total(self, *a, **k): pass
+        def progress(self, *a, **k): pass
+        def log(self, *a, **k): pass
+        def done(self, *a, **k): pass
+        def should_stop(self): return False
+        def wait_if_paused(self): return True
+    _R = _NoR()
+
 
 def ask_string(title, prompt):
     root = tk.Tk(); root.withdraw(); root.attributes('-topmost', True)
@@ -180,7 +195,9 @@ print(f'📋 رقم قرار التسجيل: {REG_DECISION or "(فاضي)"}')
 # ── 3) اختيار range المباني لكل قرية (اختياري بالكامل) ────
 villages_config = []
 
-# من المركز: كل المباني (بدون أسئلة نطاقات). يدوياً: نسأل.
+# من المركز: نطاق اختياري عبر HERITAGE_RANGE (للتجربة)، وإلا كل المباني.
+# يدوياً: نسأل عن كل قرية.
+_HUB_RANGE = os.environ.get("HERITAGE_RANGE", "").strip()
 want_ranges = False if _HUB_FOLDER else ask_yes_no(
     'تحديد مباني',
     'تريد تحديد نطاق مباني معيّنة لأي قرية؟\n\n'
@@ -192,7 +209,10 @@ for fld in village_folders:
     village_name = os.path.basename(fld.rstrip('/\\'))
     filter_buildings = None
 
-    if want_ranges:
+    if _HUB_FOLDER and _HUB_RANGE:
+        # من المركز: طبّق نفس النطاق على كل القرى (مثلاً 2,3 للتجربة)
+        filter_buildings = parse_range(_HUB_RANGE)
+    elif want_ranges:
         rng_text = ask_string(
             f'مباني القرية | {village_name}',
             f'قرية: {village_name}\n\n'
@@ -743,6 +763,8 @@ if driver.title == 'Runtime Error' or 'Login' in driver.current_url:
 
 # ── 7) الحلقة الرئيسية على كل قرية ────────────────────────
 grand_total = {'villages': 0, 'processed': 0, 'skipped': 0, 'failed': 0}
+_dash_total = 0          # إجمالي المباني لكل القرى (لشريط الداش بورد)
+STOP_ALL = False         # طلب إيقاف من المركز
 followup_by_village = {}
 
 # ── استئناف ذكي: نحفظ أكواد المباني المكتملة، فلو توقّف وأعدت التشغيل
@@ -938,6 +960,8 @@ for v_idx, cfg in enumerate(villages_config, start=1):
         print(f'[{ts}] {icon} مبنى {bnum}: {msg}')
         results_log.append({'رقم المبنى': bnum, 'الحالة': status,
                             'التفاصيل': msg, 'الوقت': ts})
+        _R.log(f'مبنى {bnum}: {msg}',
+               {'success': 'ok', 'skip': 'warn', 'error': 'error'}[status])
 
     processed = skipped = failed = 0
 
@@ -967,8 +991,20 @@ for v_idx, cfg in enumerate(villages_config, start=1):
             worklist.append((bnum, b, None))
 
     total_items = len(worklist)
+    _dash_total += total_items
+    _R.total(_dash_total)
+    _R.log(f'{village}: {total_items} مبنى للمعالجة', 'info')
     for idx, (excel_key, b, label) in enumerate(worklist):
-        # ── نقطة آمنة: إيقاف مؤقت + فحص الاتصال قبل كل مبنى ──
+        # ── نقطة آمنة: تقدّم + إيقاف من المركز + نافذة الكروكي + فحص الاتصال ──
+        _R.progress(done=grand_total['processed'] + processed,
+                    failed=grand_total['failed'] + failed,
+                    skipped=grand_total['skipped'] + skipped,
+                    current=(f'مبنى {excel_key}' if not NAME_MODE else str(excel_key)))
+        if not _R.wait_if_paused() or _R.should_stop():
+            print('⏹ إيقاف آمن من المركز — التقدّم محفوظ.')
+            _R.log('تم الإيقاف — التقدّم محفوظ', 'warn')
+            STOP_ALL = True
+            break
         wait_if_paused()
         ensure_alive()
 
@@ -991,7 +1027,7 @@ for v_idx, cfg in enumerate(villages_config, start=1):
 
         if bid in DONE:
             print('   ⏭️ مُنجز سابقاً — تخطّي (استئناف)')
-            continue
+            skipped += 1; continue
 
         try:
             ok = process_building(bid, excel_key, data_by_building, images_by_building)
@@ -1044,6 +1080,12 @@ for v_idx, cfg in enumerate(villages_config, start=1):
     grand_total['skipped']   += skipped
     grand_total['failed']    += failed
 
+    _R.progress(done=grand_total['processed'], failed=grand_total['failed'],
+                skipped=grand_total['skipped'])
+    if STOP_ALL:
+        print('⏹ تم الإيقاف — لن تُعالَج قرى إضافية.')
+        break
+
 # ── 8) التقرير الإجمالي: ملف واحد، شيت لكل قرية ────────────
 from openpyxl.styles import Font, PatternFill, Alignment
 
@@ -1089,6 +1131,10 @@ print(f'█  ✅ نجح: {grand_total["processed"]}  '
       f'❌ فشل: {grand_total["failed"]}')
 print(f'█  💾 تقرير المتابعة (شيت لكل قرية): {master_report}')
 print(f'{"█"*55}')
+
+# إبلاغ المركز بانتهاء العمل (ملخص الإجماليات)
+_R.done(ok=grand_total['processed'], failed=grand_total['failed'],
+        skipped=grand_total['skipped'])
 
 # ── إغلاق نافذة الإيقاف تلقائياً بعد انتهاء الكود ──────────
 try:
